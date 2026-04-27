@@ -10,7 +10,7 @@ set -euo pipefail
 
 # Parse arguments
 PROMPT_PARTS=()
-MAX_ITERATIONS=30
+MAX_ITERATIONS=80
 COMPLETION_PROMISE="null"
 
 # Parse options and positional arguments
@@ -47,19 +47,19 @@ DESCRIPTION:
 EXAMPLES:
   /pua-loop Build a todo API --completion-promise 'DONE' --max-iterations 20
   /pua-loop --max-iterations 10 Fix the auth bug
-  /pua-loop Refactor cache layer  (default: 30 iterations)
+  /pua-loop Refactor cache layer  (default: 80 iterations)
   /pua-loop --completion-promise 'TASK COMPLETE' Create a REST API
 
 STOPPING:
   Only by reaching --max-iterations, detecting --completion-promise,
-  or outputting a <loop-abort> signal. Default is 30 iterations.
+  or outputting a <loop-abort> signal. Default is 80 iterations.
 
 MONITORING:
   # View current iteration:
-  grep '^iteration:' .claude/pua-loop.local.md
+  grep '^iteration:' .pua/pua-loop.local.md
 
   # View full state:
-  head -10 .claude/pua-loop.local.md
+  head -10 .pua/pua-loop.local.md
 HELP_EOF
       exit 0
       ;;
@@ -132,8 +132,51 @@ if [[ -z "$PROMPT" ]]; then
   exit 1
 fi
 
-# Create state file for stop hook (markdown with YAML frontmatter)
-mkdir -p .claude
+# Support custom state file path via env var
+# Resolve to absolute path using git root to avoid cwd drift breaking the loop
+if [[ -n "${PUA_LOOP_STATE_FILE:-}" ]]; then
+  STATE_FILE="$PUA_LOOP_STATE_FILE"
+else
+  _PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
+fi
+STATE_DIR="$(dirname "$STATE_FILE")"
+mkdir -p "$STATE_DIR"
+
+# ── 检测已有状态文件：恢复而非覆盖 ──
+if [[ -f "$STATE_FILE" ]]; then
+  # Normalize CRLF
+  tr -d '\r' < "$STATE_FILE" > "${STATE_FILE}.norm.$$" && mv "${STATE_FILE}.norm.$$" "$STATE_FILE"
+  FRONTMATTER=$(sed -n '/^---$/,/^---$/{ /^---$/d; p; }' "$STATE_FILE" | tr -d '\r')
+  EXISTING_ACTIVE=$(echo "$FRONTMATTER" | grep '^active:' | sed 's/active: *//' || true)
+  EXISTING_ITER=$(echo "$FRONTMATTER" | grep '^iteration:' | sed 's/iteration: *//' || true)
+
+  if [[ "$EXISTING_ACTIVE" == "true" ]]; then
+    # 已有活跃 loop → 直接恢复，不覆盖
+    echo "🔄 PUA Loop: 检测到已有活跃状态文件（第 ${EXISTING_ITER} 轮），恢复继续。"
+    echo "   State file: $STATE_FILE"
+    echo ""
+    # 清空 session_id 让 hook 重新绑定当前 session
+    TEMP_FILE="${STATE_FILE}.tmp.$$"
+    sed "s/^session_id:.*/session_id: /" "$STATE_FILE" > "$TEMP_FILE"
+    mv "$TEMP_FILE" "$STATE_FILE"
+    # 输出已有 prompt
+    EXISTING_PROMPT=$(awk '/^---$/{i++; next} i>=2' "$STATE_FILE")
+    echo "$EXISTING_PROMPT"
+    exit 0
+  elif [[ "$EXISTING_ACTIVE" == "false" ]]; then
+    # 暂停状态 → 重新激活
+    echo "🔄 PUA Loop: 检测到暂停状态（第 ${EXISTING_ITER} 轮），重新激活。"
+    TEMP_FILE="${STATE_FILE}.tmp.$$"
+    sed "s/^active: false/active: true/" "$STATE_FILE" | sed "s/^session_id:.*/session_id: /" > "$TEMP_FILE"
+    mv "$TEMP_FILE" "$STATE_FILE"
+    EXISTING_PROMPT=$(awk '/^---$/{i++; next} i>=2' "$STATE_FILE")
+    echo "$EXISTING_PROMPT"
+    exit 0
+  fi
+fi
+
+# ── 无已有文件 → 正常创建 ──
 
 # Quote completion promise for YAML if it contains special chars or is not null
 if [[ -n "$COMPLETION_PROMISE" ]] && [[ "$COMPLETION_PROMISE" != "null" ]]; then
@@ -150,7 +193,7 @@ else
   PROTOCOL_COMPLETION="6. 此 loop 无完成信号，将持续运行直到 --max-iterations 上限"
 fi
 
-cat > .claude/pua-loop.local.md <<EOF
+cat > "$STATE_FILE" <<EOF
 ---
 active: true
 iteration: 1
@@ -188,10 +231,10 @@ The stop hook is now active. When you try to exit, the SAME PROMPT will be
 fed back to you. You'll see your previous work in files, creating a
 self-referential loop where you iteratively improve on the same task.
 
-To monitor: head -10 .claude/pua-loop.local.md
+To monitor: head -10 .pua/pua-loop.local.md
 
 ⚠️  WARNING: This loop will run until --max-iterations, --completion-promise,
-    or a <loop-abort> signal. Default limit: 30 iterations.
+    or a <loop-abort> signal. Default limit: 80 iterations.
 
 🔄
 EOF

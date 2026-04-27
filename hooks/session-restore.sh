@@ -145,6 +145,54 @@ RECOVERY
   fi
 fi
 
+# --- Loop state recovery ---
+# Resolve to absolute path using git root to avoid cwd drift
+_LOOP_PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+if [ -f "$_LOOP_PROJECT_ROOT/.pua/pua-loop.local.md" ]; then
+  LOOP_STATE_FILE="$_LOOP_PROJECT_ROOT/.pua/pua-loop.local.md"
+  LOOP_CONTEXT_FILE="$_LOOP_PROJECT_ROOT/.pua/pua-loop-context.md"
+elif [ -f "$_LOOP_PROJECT_ROOT/.claude/pua-loop.local.md" ]; then
+  # Legacy fallback
+  LOOP_STATE_FILE="$_LOOP_PROJECT_ROOT/.claude/pua-loop.local.md"
+  LOOP_CONTEXT_FILE="$_LOOP_PROJECT_ROOT/.claude/pua-loop-context.md"
+else
+  LOOP_STATE_FILE="$_LOOP_PROJECT_ROOT/.pua/pua-loop.local.md"
+  LOOP_CONTEXT_FILE="$_LOOP_PROJECT_ROOT/.pua/pua-loop-context.md"
+fi
+
+if [ -f "$LOOP_STATE_FILE" ]; then
+  LOOP_PROMPT=$(awk '/^---$/{i++; next} i>=2' "$LOOP_STATE_FILE" 2>/dev/null)
+  LOOP_CONTEXT=""
+  if [ -f "$LOOP_CONTEXT_FILE" ]; then
+    LOOP_CONTEXT=$(cat "$LOOP_CONTEXT_FILE")
+  fi
+
+  read -r -d '' LOOP_RECOVERY_MSG <<RECOVERY || true
+
+[PUA Loop Recovery — Priority Lock]
+A project-scoped PUA loop state file exists at .pua/pua-loop.local.md.
+You are still in loop mode unless the state file is removed.
+
+Top-priority rule:
+- Treat the task described in .pua/pua-loop.local.md as the ONLY top-level task.
+- Any injected error context, Playwright failure report, "Explain why" template, or single test failure snippet is ONLY supporting material for the active loop task.
+- Do NOT answer those materials as a standalone request.
+- Use them only to continue the loop: diagnose → fix → verify → update state/workboard → continue.
+
+Active loop task:
+${LOOP_PROMPT}
+RECOVERY
+
+  if [ -n "$LOOP_CONTEXT" ]; then
+    LOOP_RECOVERY_MSG="${LOOP_RECOVERY_MSG}
+
+Saved loop context:
+${LOOP_CONTEXT}"
+  fi
+
+  context_parts="${context_parts}${LOOP_RECOVERY_MSG}"
+fi
+
 # --- Output ---
 if [ -z "$context_parts" ]; then
   exit 0

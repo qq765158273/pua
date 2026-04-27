@@ -13,8 +13,23 @@ command -v jq &>/dev/null || { echo "jq not found, skipping" >&2; exit 0; }
 # Read hook input from stdin (advanced stop hook API)
 HOOK_INPUT=$(cat)
 
-# Check if pua-loop is active
-RALPH_STATE_FILE=".claude/pua-loop.local.md"
+# Check if pua-loop is active (support custom path via env var)
+# Resolve to absolute path using git root to avoid cwd drift breaking the loop
+if [[ -n "${PUA_LOOP_STATE_FILE:-}" ]]; then
+  RALPH_STATE_FILE="$PUA_LOOP_STATE_FILE"
+else
+  _PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+  if [[ -n "$_PROJECT_ROOT" ]] && [[ -f "$_PROJECT_ROOT/.pua/pua-loop.local.md" ]]; then
+    RALPH_STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
+  elif [[ -f ".pua/pua-loop.local.md" ]]; then
+    RALPH_STATE_FILE=".pua/pua-loop.local.md"
+  elif [[ -n "$_PROJECT_ROOT" ]] && [[ -f "$_PROJECT_ROOT/.claude/pua-loop.local.md" ]]; then
+    # Legacy fallback: check old .claude/ path
+    RALPH_STATE_FILE="$_PROJECT_ROOT/.claude/pua-loop.local.md"
+  else
+    RALPH_STATE_FILE=".pua/pua-loop.local.md"
+  fi
+fi
 
 if [[ ! -f "$RALPH_STATE_FILE" ]]; then
   # No active loop - allow exit
@@ -189,15 +204,14 @@ fi
 
 # Check for completion promise (only if set)
 if [[ "$COMPLETION_PROMISE" != "null" ]] && [[ -n "$COMPLETION_PROMISE" ]]; then
-  # Extract text from <promise> tags using Perl for multiline support
-  # -0777 slurps entire input, s flag makes . match newlines
-  # .*? is non-greedy (takes FIRST tag), whitespace normalized
-  PROMISE_TEXT=$(echo "$LAST_OUTPUT" | perl -0777 -pe 's/.*?<promise>(.*?)<\/promise>.*/$1/s; s/^\s+|\s+$//g; s/\s+/ /g' 2>/dev/null || echo "")
+  # Only treat completion as valid when the assistant text is exactly the promise tag.
+  # This avoids false positives from instructional text like:
+  #   完成后输出 <promise>LOOP_DONE</promise>
+  PROMISE_TAG="<promise>$COMPLETION_PROMISE</promise>"
+  LAST_OUTPUT_TRIMMED=$(printf '%s' "$LAST_OUTPUT" | perl -0777 -pe 's/^\s+|\s+$//g' 2>/dev/null || echo "")
 
-  # Use = for literal string comparison (not pattern matching)
-  # == in [[ ]] does glob pattern matching which breaks with *, ?, [ characters
-  if [[ -n "$PROMISE_TEXT" ]] && [[ "$PROMISE_TEXT" = "$COMPLETION_PROMISE" ]]; then
-    echo "✅ PUA Loop: Detected <promise>$COMPLETION_PROMISE</promise>"
+  if [[ -n "$LAST_OUTPUT_TRIMMED" ]] && [[ "$LAST_OUTPUT_TRIMMED" = "$PROMISE_TAG" ]]; then
+    echo "✅ PUA Loop: Detected exact completion promise $PROMISE_TAG"
     rm "$RALPH_STATE_FILE"
     exit 0
   fi
