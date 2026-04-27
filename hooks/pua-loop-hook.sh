@@ -13,22 +13,15 @@ command -v jq &>/dev/null || { echo "jq not found, skipping" >&2; exit 0; }
 # Read hook input from stdin (advanced stop hook API)
 HOOK_INPUT=$(cat)
 
-# Check if pua-loop is active (support custom path via env var)
-# Resolve to absolute path using git root to avoid cwd drift breaking the loop
-if [[ -n "${PUA_LOOP_STATE_FILE:-}" ]]; then
-  RALPH_STATE_FILE="$PUA_LOOP_STATE_FILE"
+# Resolve state file to absolute path using git root to avoid cwd drift
+_PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+if [[ -f "$_PROJECT_ROOT/.pua/pua-loop.local.md" ]]; then
+  RALPH_STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
+elif [[ -f "$_PROJECT_ROOT/.claude/pua-loop.local.md" ]]; then
+  # Legacy fallback: old .claude/ path
+  RALPH_STATE_FILE="$_PROJECT_ROOT/.claude/pua-loop.local.md"
 else
-  _PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-  if [[ -n "$_PROJECT_ROOT" ]] && [[ -f "$_PROJECT_ROOT/.pua/pua-loop.local.md" ]]; then
-    RALPH_STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
-  elif [[ -f ".pua/pua-loop.local.md" ]]; then
-    RALPH_STATE_FILE=".pua/pua-loop.local.md"
-  elif [[ -n "$_PROJECT_ROOT" ]] && [[ -f "$_PROJECT_ROOT/.claude/pua-loop.local.md" ]]; then
-    # Legacy fallback: check old .claude/ path
-    RALPH_STATE_FILE="$_PROJECT_ROOT/.claude/pua-loop.local.md"
-  else
-    RALPH_STATE_FILE=".pua/pua-loop.local.md"
-  fi
+  RALPH_STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
 fi
 
 if [[ ! -f "$RALPH_STATE_FILE" ]]; then

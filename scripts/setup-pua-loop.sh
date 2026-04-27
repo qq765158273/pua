@@ -56,10 +56,11 @@ STOPPING:
 
 MONITORING:
   # View current iteration:
-  grep '^iteration:' .pua/pua-loop.local.md
+  _PUA_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.pua"
+  grep '^iteration:' "$_PUA_DIR/pua-loop.local.md"
 
   # View full state:
-  head -10 .pua/pua-loop.local.md
+  head -10 "$_PUA_DIR/pua-loop.local.md"
 HELP_EOF
       exit 0
       ;;
@@ -132,14 +133,9 @@ if [[ -z "$PROMPT" ]]; then
   exit 1
 fi
 
-# Support custom state file path via env var
-# Resolve to absolute path using git root to avoid cwd drift breaking the loop
-if [[ -n "${PUA_LOOP_STATE_FILE:-}" ]]; then
-  STATE_FILE="$PUA_LOOP_STATE_FILE"
-else
-  _PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-  STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
-fi
+# Resolve to absolute path using git root to avoid cwd drift
+_PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+STATE_FILE="$_PROJECT_ROOT/.pua/pua-loop.local.md"
 STATE_DIR="$(dirname "$STATE_FILE")"
 mkdir -p "$STATE_DIR"
 
@@ -231,7 +227,7 @@ The stop hook is now active. When you try to exit, the SAME PROMPT will be
 fed back to you. You'll see your previous work in files, creating a
 self-referential loop where you iteratively improve on the same task.
 
-To monitor: head -10 .pua/pua-loop.local.md
+To monitor: _PUA_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.pua" && head -10 "$_PUA_DIR/pua-loop.local.md"
 
 ⚠️  WARNING: This loop will run until --max-iterations, --completion-promise,
     or a <loop-abort> signal. Default limit: 80 iterations.

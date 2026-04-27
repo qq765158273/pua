@@ -8,6 +8,14 @@ license: MIT
 
 > Ralph Loop 提供"不停地做"，PUA 提供"做得更好"。合在一起 = **自主迭代 + 质量压力 + 零人工干预**。
 
+## 路径约定
+
+本文档中所有 `.pua/` 路径均**相对于项目根目录**。执行任何涉及 `.pua/` 的 Bash 命令前，必须先解析为绝对路径：
+```bash
+_PUA_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.pua"
+```
+后续命令一律使用 `$_PUA_DIR/pua-loop.local.md`，禁止直接写 `.pua/...` 相对路径。
+
 ## 核心规则
 
 1. **加载 `pua:pua` 核心 skill 的全部行为协议** — 三条红线、方法论、压力升级照常执行
@@ -54,7 +62,8 @@ bash "$PLUGIN_ROOT/scripts/setup-pua-loop.sh" "$ARGUMENTS" --max-iterations 80 -
 
 推荐验证命令：
 ```bash
-ls -la .pua/pua-loop.local.md
+_PUA_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.pua"
+ls -la "$_PUA_DIR/pua-loop.local.md"
 ```
 
 这会创建 `.pua/pua-loop.local.md` 状态文件，内含用户任务描述和 PUA 行为协议。PUA 的 Stop hook 检测到此文件后循环运行，每次迭代将文件内容喂回 Claude——**行为协议随每次迭代送达，context compaction 后也不会丢失**。
@@ -119,7 +128,7 @@ Loop 中遇到以下情况，必须使用退出信号，**禁止在 loop 内干�
 ```
 效果：loop 暂停（状态保留），用户补全后可在新会话中自动恢复。
 
-**在输出 `<loop-pause>` 之前，先将当前进度写入 `.pua/pua-loop-context.md`**，包含：
+**在输出 `<loop-pause>` 之前，先将当前进度写入 `$_PUA_DIR/pua-loop-context.md`**，包含：
 - 已完成的工作
 - 暂停原因
 - 恢复后应继续执行的步骤
@@ -135,22 +144,23 @@ Loop 中遇到以下情况，必须使用退出信号，**禁止在 loop 内干�
 
 ### Step 1：读取上下文
 ```bash
-cat .pua/pua-loop.local.md     # 查看暂停原因和当前迭代
-cat .pua/pua-loop-context.md   # 查看上次保存的进度（如有）
+_PUA_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.pua"
+cat "$_PUA_DIR/pua-loop.local.md"     # 查看暂停原因和当前迭代
+cat "$_PUA_DIR/pua-loop-context.md"   # 查看上次保存的进度（如有）
 ```
 
 ### Step 2：处理人工介入项
-读取暂停原因并自行检查本地依赖、配置和文件状态；**禁止使用 AskUserQuestion**。如果恢复所需条件仍未满足，继续保持暂停状态，并在 `.pua/pua-loop-context.md` 中补充最新阻塞信息。
+读取暂停原因并自行检查本地依赖、配置和文件状态；**禁止使用 AskUserQuestion**。如果恢复所需条件仍未满足，继续保持暂停状态，并在 `$_PUA_DIR/pua-loop-context.md` 中补充最新阻塞信息。
 
 ### Step 3：恢复状态文件
 ```bash
-sed -i 's/^active: false/active: true/' .pua/pua-loop.local.md
-sed -i 's/^session_id: .*/session_id: /' .pua/pua-loop.local.md
+sed -i '' 's/^active: false/active: true/' "$_PUA_DIR/pua-loop.local.md"
+sed -i '' 's/^session_id: .*/session_id: /' "$_PUA_DIR/pua-loop.local.md"
 ```
 session_id 清空后，hook 在下一次 Stop 时自动绑定当前会话。
 
 ### Step 4：继续执行
-按 `.pua/pua-loop-context.md` 中记录的进度继续执行任务。
+按 `$_PUA_DIR/pua-loop-context.md` 中记录的进度继续执行任务。
 
 ## 与 Ralph Loop 的关系
 
